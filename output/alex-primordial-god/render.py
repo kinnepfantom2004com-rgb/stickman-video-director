@@ -1,4 +1,3 @@
-import os
 import math
 import subprocess
 from pathlib import Path
@@ -13,29 +12,6 @@ TMP.mkdir(parents=True, exist_ok=True)
 
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-
-ASSET_ROOT = ROOT.parents[1] / "skills" / "directing-stickman-videos" / "assets" / "b8" / "olympian-pantheon-v1"
-
-
-def reference_character(name, panel=0):
-    path = ASSET_ROOT / name
-    image = Image.open(path).convert("RGBA")
-    if name == "zeus-action-sheet.jpg":
-        w = image.width // 3
-        image = image.crop((w * panel, 0, w * (panel + 1), image.height))
-    if name == "hades-palace-sheet.jpg":
-        w = image.width // 2
-        image = image.crop((w * panel, 0, w * (panel + 1), image.height))
-    if name in ("zeus-action-sheet.jpg","hades-palace-sheet.jpg"):
-        px = image.load()
-        for y in range(image.height):
-            for x in range(image.width):
-                r,g,b,a = px[x,y]
-                if r > 238 and g > 238 and b > 238:
-                    px[x,y]=(r,g,b,0)
-        return image
-    w = image.width // 2
-    return image.crop((w * panel, 0, w * (panel + 1), image.height))
 
 SCENES = [
     ("Акт I. Тайна, которую нельзя было раскрывать", "Задолго до появления первых цивилизаций существовали те, кого люди впоследствии назвали богами.", "Alex спускается в древний храм.", "Alex: Что это за место?", "temple"),
@@ -102,7 +78,61 @@ def gradient(draw, top, bottom):
         draw.line((0, y, W, y), fill=c)
 
 
-def alex(draw, x, y, scale=1.0, gold=False):
+def face_motion(draw, cx, cy, scale, eye_color, emotion, talking, t, width=62):
+    s = scale
+    emotion = {
+        "curious":"surprised","uneasy":"worried","skeptical":"sly","wonder":"surprised",
+        "wise":"neutral","stern":"determined","urgent":"worried","alarmed":"afraid",
+        "wary":"worried","reflective":"neutral","grim":"angry","triumphant":"happy",
+        "shocked":"surprised","hurt":"worried","mysterious":"sly","fierce":"angry",
+        "furious":"angry","commanding":"determined",
+    }.get(emotion,emotion)
+    blink = (t + 0.3) % 3.4 < 0.12
+    eye_y = int(cy)
+    eye_dx = int(width * 0.43)
+    eye_w = max(3, int(12 * s))
+    eye_h = max(2, int(14 * s))
+    ink = (22, 21, 29)
+    if blink:
+        draw.arc((cx-eye_dx-eye_w,eye_y-eye_h//2,cx-eye_dx+eye_w,eye_y+eye_h),185,355,fill=ink,width=max(2,int(4*s)))
+        draw.arc((cx+eye_dx-eye_w,eye_y-eye_h//2,cx+eye_dx+eye_w,eye_y+eye_h),185,355,fill=ink,width=max(2,int(4*s)))
+    else:
+        for ex in (cx-eye_dx,cx+eye_dx):
+            draw.ellipse((ex-eye_w,eye_y-eye_h,ex+eye_w,eye_y+eye_h),fill=(255,255,248),outline=ink,width=max(2,int(3*s)))
+            iris=max(2,int(6*s))
+            draw.ellipse((ex-iris,eye_y-iris,ex+iris,eye_y+iris),fill=eye_color)
+            draw.ellipse((ex-iris//2,eye_y-iris//2,ex+iris//2,eye_y+iris//2),fill=(13,18,26))
+            draw.ellipse((ex-iris//2,eye_y-iris,ex,eye_y-iris//2),fill=(255,255,255))
+    brow_y = eye_y - int(19*s)
+    brow_w = max(2,int(5*s))
+    if emotion in ("angry","determined"):
+        draw.line((cx-eye_dx-eye_w,brow_y-int(5*s),cx-eye_dx+eye_w,brow_y+int(2*s)),fill=ink,width=brow_w)
+        draw.line((cx+eye_dx-eye_w,brow_y+int(2*s),cx+eye_dx+eye_w,brow_y-int(5*s)),fill=ink,width=brow_w)
+    elif emotion in ("worried","surprised","afraid"):
+        draw.arc((cx-eye_dx-eye_w,brow_y-int(10*s),cx-eye_dx+eye_w,brow_y+int(5*s)),190,340,fill=ink,width=brow_w)
+        draw.arc((cx+eye_dx-eye_w,brow_y-int(10*s),cx+eye_dx+eye_w,brow_y+int(5*s)),200,350,fill=ink,width=brow_w)
+    elif emotion == "sly":
+        draw.line((cx-eye_dx-eye_w,brow_y+int(1*s),cx-eye_dx+eye_w,brow_y-int(3*s)),fill=ink,width=brow_w)
+        draw.line((cx+eye_dx-eye_w,brow_y-int(4*s),cx+eye_dx+eye_w,brow_y+int(3*s)),fill=ink,width=brow_w)
+    else:
+        draw.line((cx-eye_dx-eye_w,brow_y,cx-eye_dx+eye_w,brow_y-int(2*s)),fill=ink,width=brow_w)
+        draw.line((cx+eye_dx-eye_w,brow_y-int(2*s),cx+eye_dx+eye_w,brow_y),fill=ink,width=brow_w)
+    mouth_y = eye_y + int(29*s)
+    mouth_w = max(5,int(13*s))
+    mouth_h = int((5 + 9*abs(math.sin(t*10.5))) * s) if talking else int(5*s)
+    if emotion in ("worried","afraid"):
+        draw.arc((cx-mouth_w,mouth_y-mouth_h,cx+mouth_w,mouth_y+mouth_h*2),190,350,fill=(107,48,53),width=max(2,int(3*s)))
+    elif emotion in ("happy","sly"):
+        draw.arc((cx-mouth_w,mouth_y-mouth_h,cx+mouth_w,mouth_y+mouth_h*2),10,170,fill=(107,48,53),width=max(2,int(3*s)))
+    elif talking:
+        draw.ellipse((cx-mouth_w,mouth_y-mouth_h,cx+mouth_w,mouth_y+mouth_h),fill=(87,35,48),outline=(57,27,34),width=max(1,int(2*s)))
+        if mouth_h > 9*s:
+            draw.line((cx-mouth_w//2,mouth_y,cx+mouth_w//2,mouth_y),fill=(255,228,212),width=max(1,int(2*s)))
+    else:
+        draw.line((cx-mouth_w,mouth_y,cx+mouth_w,mouth_y),fill=(107,48,53),width=max(2,int(3*s)))
+
+
+def alex(draw, x, y, scale=1.0, gold=False, t=0.0, emotion="neutral", talking=False, walking=False):
     outline=(12,18,34)
     navy=(21,31,67)
     navy_hi=(38,72,120)
@@ -112,17 +142,20 @@ def alex(draw, x, y, scale=1.0, gold=False):
     orange_hi=(255,158,72)
     gold_c=(255,208,70)
     s=scale
+    y = int(y + math.sin(t*math.tau*0.7)*5*s)
+    arm_sway = math.sin(t*math.tau*0.8)*7*s
+    stride = math.sin(t*8)*14*s if walking else 0
     # legs and shoes
-    draw.polygon([(int(x-72*s),int(y+72*s)),(int(x-22*s),int(y+72*s)),(int(x-35*s),int(y+230*s)),(int(x-92*s),int(y+230*s))], fill=(29,35,58), outline=outline)
-    draw.polygon([(int(x+22*s),int(y+72*s)),(int(x+72*s),int(y+72*s)),(int(x+92*s),int(y+230*s)),(int(x+35*s),int(y+230*s))], fill=(29,35,58), outline=outline)
-    draw.rounded_rectangle((int(x-105*s),int(y+218*s),int(x-25*s),int(y+250*s)),radius=int(18*s),fill=(16,19,31),outline=outline,width=max(3,int(6*s)))
-    draw.rounded_rectangle((int(x+25*s),int(y+218*s),int(x+105*s),int(y+250*s)),radius=int(18*s),fill=(16,19,31),outline=outline,width=max(3,int(6*s)))
+    draw.polygon([(int(x-72*s),int(y+72*s)),(int(x-22*s),int(y+72*s)),(int(x-35*s-stride),int(y+230*s)),(int(x-92*s-stride),int(y+230*s))], fill=(29,35,58), outline=outline)
+    draw.polygon([(int(x+22*s),int(y+72*s)),(int(x+72*s),int(y+72*s)),(int(x+92*s)+int(stride),int(y+230*s)),(int(x+35*s)+int(stride),int(y+230*s))], fill=(29,35,58), outline=outline)
+    draw.rounded_rectangle((int(x-105*s-stride),int(y+218*s),int(x-25*s-stride),int(y+250*s)),radius=int(18*s),fill=(16,19,31),outline=outline,width=max(3,int(6*s)))
+    draw.rounded_rectangle((int(x+25*s+stride),int(y+218*s),int(x+105*s+stride),int(y+250*s)),radius=int(18*s),fill=(16,19,31),outline=outline,width=max(3,int(6*s)))
     # hoodie, sleeves and hands
     draw.polygon([(int(x-92*s),int(y-78*s)),(int(x+92*s),int(y-78*s)),(int(x+118*s),int(y+92*s)),(int(x-118*s),int(y+92*s))],fill=orange,outline=outline)
-    draw.polygon([(int(x-82*s),int(y-58*s)),(int(x-118*s),int(y+92*s)),(int(x-178*s),int(y+168*s)),(int(x-122*s),int(y+190*s)),(int(x-48*s),int(y+82*s))],fill=orange_hi,outline=outline)
-    draw.polygon([(int(x+82*s),int(y-58*s)),(int(x+118*s),int(y+92*s)),(int(x+178*s),int(y+168*s)),(int(x+122*s),int(y+190*s)),(int(x+48*s),int(y+82*s))],fill=orange,outline=outline)
-    draw.ellipse((int(x-190*s),int(y+158*s),int(x-120*s),int(y+228*s)),fill=skin,outline=outline,width=max(3,int(6*s)))
-    draw.ellipse((int(x+120*s),int(y+158*s),int(x+190*s),int(y+228*s)),fill=skin,outline=outline,width=max(3,int(6*s)))
+    draw.polygon([(int(x-82*s),int(y-58*s)),(int(x-118*s),int(y+92*s)),(int(x-178*s),int(y+168*s+arm_sway)),(int(x-122*s),int(y+190*s+arm_sway)),(int(x-48*s),int(y+82*s))],fill=orange_hi,outline=outline)
+    draw.polygon([(int(x+82*s),int(y-58*s)),(int(x+118*s),int(y+92*s)),(int(x+178*s),int(y+168*s-arm_sway)),(int(x+122*s),int(y+190*s-arm_sway)),(int(x+48*s),int(y+82*s))],fill=orange,outline=outline)
+    draw.ellipse((int(x-190*s),int(y+158*s+arm_sway),int(x-120*s),int(y+228*s+arm_sway)),fill=skin,outline=outline,width=max(3,int(6*s)))
+    draw.ellipse((int(x+120*s),int(y+158*s-arm_sway),int(x+190*s),int(y+228*s-arm_sway)),fill=skin,outline=outline,width=max(3,int(6*s)))
     # face
     draw.polygon([(int(x-82*s),int(y-210*s)),(int(x+82*s),int(y-210*s)),(int(x+68*s),int(y-105*s)),(int(x+42*s),int(y-62*s)),(int(x-42*s),int(y-62*s)),(int(x-68*s),int(y-105*s))],fill=skin,outline=outline)
     # messy navy hair
@@ -130,26 +163,24 @@ def alex(draw, x, y, scale=1.0, gold=False):
     draw.polygon([(int(x-58*s),int(y-238*s)),(int(x-20*s),int(y-270*s)),(int(x+10*s),int(y-230*s))],fill=navy_hi)
     draw.polygon([(int(x+30*s),int(y-260*s)),(int(x+78*s),int(y-245*s)),(int(x+54*s),int(y-205*s))],fill=turquoise)
     # eyes and expression
-    eye=gold_c if gold else (35,68,112)
-    draw.ellipse((int(x-52*s),int(y-158*s),int(x-16*s),int(y-122*s)),fill=(255,255,250),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x+16*s),int(y-158*s),int(x+52*s),int(y-122*s)),fill=(255,255,250),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x-40*s),int(y-146*s),int(x-24*s),int(y-130*s)),fill=eye)
-    draw.ellipse((int(x+24*s),int(y-146*s),int(x+40*s),int(y-130*s)),fill=eye)
+    eye=gold_c if gold else (35,105,154)
+    face_motion(draw,x,y-140*s,s,eye,emotion,talking,t,width=42)
     draw.polygon([(int(x-5*s),int(y-118*s)),(int(x+5*s),int(y-118*s)),(int(x+12*s),int(y-98*s)),(int(x-12*s),int(y-98*s))],fill=(218,145,120))
-    draw.arc((int(x-32*s),int(y-96*s),int(x+32*s),int(y-62*s)),0,180,fill=(116,49,50),width=max(2,int(4*s)))
     # hood details
     draw.line((int(x-32*s),int(y-45*s),int(x-10*s),int(y+20*s)),fill=(205,78,32),width=max(3,int(5*s)))
     draw.line((int(x+32*s),int(y-45*s),int(x+10*s),int(y+20*s)),fill=(205,78,32),width=max(3,int(5*s)))
 
 
-def athena(draw, x, y, scale=1.0):
+def athena(draw, x, y, scale=1.0, t=0.0, emotion="determined", talking=False):
     s=scale
+    y = int(y + math.sin(t*math.tau*0.55 + 1)*4*s)
+    spear_sway = math.sin(t*math.tau*0.4)*7*s
     outline=(15,18,31)
     silver=(208,217,225); silver_hi=(244,247,248); silver_dark=(102,120,145)
     blue=(70,190,255); skin=(238,192,168)
     gold=(255,203,82)
     # spear and cape
-    draw.line((int(x+112*s),int(y-330*s),int(x+150*s),int(y+245*s)),fill=(92,109,133),width=max(5,int(10*s)))
+    draw.line((int(x+112*s+spear_sway),int(y-330*s),int(x+150*s+spear_sway),int(y+245*s)),fill=(92,109,133),width=max(5,int(10*s)))
     draw.polygon([(int(x-110*s),int(y-125*s)),(int(x-190*s),int(y+100*s)),(int(x-145*s),int(y+260*s)),(int(x+60*s),int(y+150*s)),(int(x+60*s),int(y-80*s))],fill=(44,64,104),outline=outline)
     # legs
     draw.polygon([(int(x-55*s),int(y+95*s)),(int(x-8*s),int(y+95*s)),(int(x-20*s),int(y+260*s)),(int(x-82*s),int(y+260*s))],fill=silver_dark,outline=outline)
@@ -163,15 +194,12 @@ def athena(draw, x, y, scale=1.0):
     draw.polygon([(int(x-82*s),int(y-235*s)),(int(x-60*s),int(y-330*s)),(int(x+60*s),int(y-330*s)),(int(x+82*s),int(y-235*s)),(int(x+58*s),int(y-180*s)),(int(x-58*s),int(y-180*s))],fill=silver_dark,outline=outline)
     draw.polygon([(int(x-68*s),int(y-320*s)),(int(x+68*s),int(y-320*s)),(int(x+30*s),int(y-260*s)),(int(x-30*s),int(y-260*s))],fill=silver_hi,outline=outline)
     draw.polygon([(int(x-60*s),int(y-180*s)),(int(x+60*s),int(y-180*s)),(int(x+45*s),int(y-142*s)),(int(x-45*s),int(y-142*s))],fill=silver_hi)
-    draw.ellipse((int(x-48*s),int(y-205*s),int(x-14*s),int(y-178*s)),fill=(255,255,248),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x+14*s),int(y-205*s),int(x+48*s),int(y-178*s)),fill=(255,255,248),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x-38*s),int(y-196*s),int(x-20*s),int(y-178*s)),fill=blue)
-    draw.ellipse((int(x+20*s),int(y-196*s),int(x+38*s),int(y-178*s)),fill=blue)
-    draw.arc((int(x-28*s),int(y-164*s),int(x+28*s),int(y-130*s)),0,180,fill=(120,48,65),width=max(2,int(4*s)))
+    face_motion(draw,x,y-192*s,s,blue,emotion,talking,t,width=42)
 
 
-def loki(draw, x, y, scale=1.0):
+def loki(draw, x, y, scale=1.0, t=0.0, emotion="sly", talking=False):
     s=scale
+    y = int(y + math.sin(t*math.tau*0.62 + 2)*5*s)
     outline=(10,13,20)
     skin=(223,174,150); green=(62,190,111); dark=(19,24,25); green_dark=(25,65,43)
     # long coat
@@ -185,22 +213,113 @@ def loki(draw, x, y, scale=1.0):
     draw.polygon([(int(x-94*s),int(y-210*s)),(int(x-58*s),int(y-280*s)),(int(x-42*s),int(y-145*s))],fill=(18,22,23),outline=outline)
     draw.polygon([(int(x+94*s),int(y-210*s)),(int(x+58*s),int(y-280*s)),(int(x+42*s),int(y-145*s))],fill=(18,22,23),outline=outline)
     # eyes and mischievous smile
-    draw.ellipse((int(x-48*s),int(y-195*s),int(x-12*s),int(y-166*s)),fill=(235,255,226),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x+12*s),int(y-195*s),int(x+48*s),int(y-166*s)),fill=(235,255,226),outline=outline,width=max(2,int(4*s)))
-    draw.ellipse((int(x-38*s),int(y-184*s),int(x-20*s),int(y-166*s)),fill=green)
-    draw.ellipse((int(x+20*s),int(y-184*s),int(x+38*s),int(y-166*s)),fill=green)
-    draw.arc((int(x-38*s),int(y-150*s),int(x+38*s),int(y-108*s)),0,180,fill=(104,54,58),width=max(3,int(5*s)))
+    face_motion(draw,x,y-180*s,s,green,emotion,talking,t,width=42)
     # horns/small green magic
     draw.ellipse((int(x-120*s),int(y+100*s),int(x-82*s),int(y+138*s)),fill=green)
     for k in range(3):
-        ang=k*2.1
+        ang=k*2.1+t*1.1
         ex=int(x-130*s+math.cos(ang)*90*s); ey=int(y+120*s+math.sin(ang)*70*s)
         draw.line((int(x-100*s),int(y+118*s),ex,ey),fill=green,width=max(2,int(5*s)))
 
 
-def primordial(draw, x, y, scale=1.0):
+def anubis(draw, x, y, scale=1.0, t=0.0, emotion="stern", talking=False):
     s=scale
-    r=int(240*s)
+    bob=math.sin(t*math.tau*0.48+0.8)*4*s
+    y=int(y+bob)
+    ink=(12,13,22)
+    obsidian=(25,32,49)
+    blue=(80,118,163)
+    gold=(241,190,75)
+    # silhouette, long ears and jackal muzzle
+    draw.polygon([(int(x-76*s),int(y-176*s)),(int(x-122*s),int(y-390*s)),(int(x-26*s),int(y-282*s)),(int(x+50*s),int(y-290*s)),(int(x+130*s),int(y-405*s)),(int(x+100*s),int(y-176*s))],fill=obsidian,outline=ink)
+    draw.ellipse((int(x-84*s),int(y-260*s),int(x+84*s),int(y-95*s)),fill=(30,39,58),outline=ink,width=max(4,int(8*s)))
+    draw.polygon([(int(x-47*s),int(y-184*s)),(int(x+47*s),int(y-184*s)),(int(x+34*s),int(y-112*s)),(int(x),int(y-74*s)),(int(x-34*s),int(y-112*s))],fill=(20,27,42),outline=ink)
+    draw.ellipse((int(x-30*s),int(y-135*s),int(x+30*s),int(y-86*s)),fill=(37,44,58),outline=ink,width=max(2,int(4*s)))
+    draw.ellipse((int(x-8*s),int(y-111*s),int(x+8*s),int(y-96*s)),fill=ink)
+    # eye sockets and glowing amber eyes
+    eye_y=int(y-218*s)
+    blink=(t+0.9)%3.6<0.12
+    for ex in (int(x-39*s),int(x+39*s)):
+        draw.ellipse((ex-int(20*s),eye_y-int(13*s),ex+int(20*s),eye_y+int(13*s)),fill=(9,12,20),outline=(8,10,16),width=max(2,int(4*s)))
+        glow=int(13*s+2*s*math.sin(t*8))
+        eye_h=max(2,int(2*s)) if blink else glow//2
+        draw.ellipse((ex-glow,eye_y-eye_h,ex+glow,eye_y+eye_h),fill=gold)
+        draw.ellipse((ex-int(4*s),eye_y-int(8*s),ex+int(4*s),eye_y+int(8*s)),fill=(11,12,17))
+    brow=(int(5*s),int(7*s))
+    brow_shift=int(9*s*math.sin(t*0.7)) if emotion in ("stern","fierce") else 0
+    draw.line((int(x-62*s),int(y-242*s-brow_shift),int(x-14*s),int(y-228*s)),fill=ink,width=max(3,brow[0]))
+    draw.line((int(x+14*s),int(y-228*s),int(x+62*s),int(y-242*s-brow_shift)),fill=ink,width=max(3,brow[0]))
+    jaw_open=int((5+17*abs(math.sin(t*10))) * s) if talking else 3*s
+    draw.ellipse((int(x-17*s),int(y-114*s-jaw_open/2),int(x+17*s),int(y-91*s+jaw_open/2)),
+                 fill=(22,17,22) if talking and jaw_open>8*s else (35,39,48),
+                 outline=(8,10,16),width=max(2,int(3*s)))
+    # gold nemes headdress, collar and kilt
+    draw.polygon([(int(x-94*s),int(y-254*s)),(int(x-64*s),int(y-318*s)),(int(x+64*s),int(y-318*s)),(int(x+94*s),int(y-254*s)),(int(x+140*s),int(y+34*s)),(int(x+78*s),int(y-15*s)),(int(x+55*s),int(y-178*s)),(int(x-55*s),int(y-178*s)),(int(x-78*s),int(y-15*s)),(int(x-140*s),int(y+34*s))],fill=(31,55,82),outline=ink)
+    draw.polygon([(int(x-62*s),int(y-316*s)),(int(x+62*s),int(y-316*s)),(int(x+43*s),int(y-276*s)),(int(x-43*s),int(y-276*s))],fill=gold,outline=ink)
+    draw.polygon([(int(x-100*s),int(y-20*s)),(int(x+100*s),int(y-20*s)),(int(x+160*s),int(y+230*s)),(int(x-160*s),int(y+230*s))],fill=obsidian,outline=ink)
+    draw.polygon([(int(x-104*s),int(y-10*s)),(int(x+104*s),int(y-10*s)),(int(x+130*s),int(y+48*s)),(int(x-130*s),int(y+48*s))],fill=gold,outline=ink)
+    for j in range(5):
+        yy=int(y+78*s+j*27*s)
+        draw.line((int(x-110*s+j*7*s),yy,int(x+110*s-j*7*s),yy),fill=blue,width=max(2,int(3*s)))
+    # slow ear/headdress flutter and small light motes
+    sway=math.sin(t*2.7)*7*s
+    draw.line((int(x-133*s),int(y-245*s),int(x-148*s+sway),int(y+45*s)),fill=(92,127,164),width=max(3,int(6*s)))
+    draw.line((int(x+133*s),int(y-245*s),int(x+148*s-sway),int(y+45*s)),fill=(92,127,164),width=max(3,int(6*s)))
+    for k in range(3):
+        px=int(x+(k-1)*88*s+math.sin(t*2+k)*6*s)
+        py=int(y-20*s+math.cos(t*2+k)*10*s)
+        draw.ellipse((px-3,py-3,px+3,py+3),fill=(255,218,122))
+
+
+def zeus(draw, x, y, scale=1.0, t=0.0, emotion="commanding", talking=False):
+    s=scale
+    bob=math.sin(t*math.tau*0.4+1)*4*s
+    y=int(y+bob)
+    ink=(24,21,28)
+    hair=(196,190,177)
+    shade=(104,112,130)
+    white=(238,231,211)
+    gold=(235,183,68)
+    # legs and himation
+    draw.line((int(x-42*s),int(y+188*s),int(x-70*s),int(y+330*s)),fill=ink,width=max(4,int(9*s)))
+    draw.line((int(x+42*s),int(y+188*s),int(x+75*s),int(y+330*s)),fill=ink,width=max(4,int(9*s)))
+    draw.polygon([(int(x-106*s),int(y-70*s)),(int(x+106*s),int(y-70*s)),(int(x+138*s),int(y+190*s)),(int(x-130*s),int(y+190*s))],fill=white,outline=ink)
+    draw.polygon([(int(x-88*s),int(y-58*s)),(int(x+42*s),int(y-20*s)),(int(x+110*s),int(y+184*s)),(int(x+40*s),int(y+158*s))],fill=(125,143,169),outline=ink)
+    for k in range(4):
+        draw.line((int(x-70*s+k*20*s),int(y+15*s),int(x-28*s+k*31*s),int(y+154*s)),fill=(187,179,164),width=max(2,int(3*s)))
+    # raised lightning arm
+    arm_wave=math.sin(t*2.6)*12*s
+    draw.line([(int(x+82*s),int(y-50*s)),(int(x+154*s),int(y-108*s+arm_wave)),(int(x+172*s),int(y-222*s+arm_wave))],fill=ink,width=max(5,int(13*s)))
+    draw.ellipse((int(x+153*s),int(y-242*s+arm_wave),int(x+190*s),int(y-205*s+arm_wave)),fill=(249,226,194),outline=ink,width=max(2,int(4*s)))
+    bolt_x=int(x+177*s); bolt_y=int(y-290*s+arm_wave)
+    bolt=[(bolt_x+14*s,bolt_y-36*s),(bolt_x-15*s,bolt_y+1*s),(bolt_x+4*s,bolt_y+1*s),(bolt_x-16*s,bolt_y+43*s),(bolt_x+25*s,bolt_y-8*s),(bolt_x+5*s,bolt_y-8*s)]
+    draw.polygon(bolt,fill=(255,220,82),outline=(255,249,190))
+    if math.sin(t*9)>0.88:
+        draw.line((int(x+185*s),int(y-253*s+arm_wave),int(x+226*s),int(y-280*s+arm_wave)),fill=(194,227,255),width=max(2,int(4*s)))
+    # face, curly locks, beard
+    draw.ellipse((int(x-88*s),int(y-300*s),int(x+88*s),int(y-105*s)),fill=(239,203,171),outline=ink,width=max(4,int(8*s)))
+    for j in range(11):
+        a=math.tau*j/11
+        cx=int(x+math.cos(a)*76*s); cy=int(y-252*s+math.sin(a)*55*s)
+        draw.ellipse((cx-28*s,cy-28*s,cx+28*s,cy+28*s),fill=hair,outline=ink,width=max(2,int(4*s)))
+        draw.arc((cx-20*s,cy-17*s,cx+20*s,cy+17*s),190,325,fill=(232,222,204),width=max(2,int(3*s)))
+    # laurel circlet and beard
+    draw.arc((int(x-78*s),int(y-300*s),int(x+78*s),int(y-212*s)),190,350,fill=gold,width=max(4,int(9*s)))
+    for side in (-1,1):
+        for k in range(4):
+            cx=int(x+side*(45+10*(k%2))*s)
+            cy=int(y-130*s+k*21*s)
+            draw.ellipse((cx-26*s,cy-22*s,cx+26*s,cy+24*s),fill=hair,outline=ink,width=max(2,int(4*s)))
+            draw.arc((cx-20*s,cy-15*s,cx+22*s,cy+18*s),210,330,fill=(232,222,204),width=max(2,int(3*s)))
+    draw.polygon([(int(x-50*s),int(y-145*s)),(int(x+50*s),int(y-145*s)),(int(x+40*s),int(y-60*s)),(int(x),int(y-18*s)),(int(x-40*s),int(y-60*s))],fill=hair,outline=ink)
+    face_motion(draw,x,y-205*s,s,(53,63,79),emotion,talking,t,width=47)
+
+
+def primordial(draw, x, y, scale=1.0, t=0.0, talking=False):
+    s=scale
+    y = int(y + math.sin(t*math.tau*0.25)*3*s)
+    pulse=1+0.035*math.sin(t*math.tau*0.8)
+    r=int(240*s*pulse)
     # colossal aura
     for k in range(8,0,-1):
         rr=r*k//8
@@ -212,12 +331,68 @@ def primordial(draw, x, y, scale=1.0):
     cracks=[((-180,-100,-20,-220),(20,20)),((-110,-20,20,-160),(40,40)),((120,-40,200,-190),(20,40)),((160,120,260,-40),(30,20)),((-200,100,-300,-20),(10,30))]
     for pts,_ in cracks:
         ax,ay,bx,by=pts
-        draw.line((int(x+ax*s),int(y+ay*s),int(x+bx*s),int(y+by*s)),fill=(255,190,54),width=max(4,int(10*s)))
+        shimmer=int(180+55*(0.5+0.5*math.sin(t*5+ax)))
+        draw.line((int(x+ax*s),int(y+ay*s),int(x+bx*s),int(y+by*s)),fill=(255,shimmer,54),width=max(4,int(10*s)))
         mx=(ax+bx)//2; my=(ay+by)//2
         draw.line((int(x+mx*s),int(y+my*s),int(x+(mx+35)*s),int(y+(my-45)*s)),fill=(255,190,54),width=max(3,int(7*s)))
     # enormous glowing eyes
-    draw.ellipse((int(x-210*s),int(y-95*s),int(x-60*s),int(y-25*s)),fill=(255,211,70),outline=(255,238,150),width=max(4,int(8*s)))
-    draw.ellipse((int(x+60*s),int(y-95*s),int(x+210*s),int(y-25*s)),fill=(255,211,70),outline=(255,238,150),width=max(4,int(8*s)))
+    eye_blink=(t+1.1)%4.1<0.14
+    eye_h=9*s if eye_blink else 35*s
+    for ex in (x-135*s,x+135*s):
+        draw.ellipse((int(ex-75*s),int(y-60*s-eye_h),int(ex+75*s),int(y-60*s+eye_h)),fill=(255,211,70),outline=(255,238,150),width=max(4,int(8*s)))
+        pupil_w=max(3,int(9*s+4*s*(0.5+0.5*math.sin(t*3))))
+        draw.ellipse((int(ex-pupil_w),int(y-60*s-eye_h//2),int(ex+pupil_w),int(y-60*s+eye_h//2)),fill=(31,17,12))
+    if talking:
+        mouth_h=int((6+22*abs(math.sin(t*9)))*s)
+        draw.ellipse((int(x-38*s),int(y+48*s-mouth_h),int(x+38*s),int(y+48*s+mouth_h)),fill=(255,185,55),outline=(255,229,130),width=max(2,int(5*s)))
+
+
+def speaker_role(label):
+    normalized=label.lower()
+    if "alex" in normalized or "алекс" in normalized:
+        return "alex"
+    if "афина" in normalized:
+        return "athena"
+    if "локи" in normalized:
+        return "loki"
+    if "анубис" in normalized:
+        return "anubis"
+    if "зевс" in normalized:
+        return "zeus"
+    if "первый бог" in normalized or "голос" in normalized:
+        return "primordial"
+    return None
+
+
+def speaker_active(role, t, line2, line3):
+    if speaker_role(line2) == role and 4.0 <= t < 8.5:
+        return True
+    if speaker_role(line3) == role and 8.5 <= t < 13.4:
+        return True
+    return False
+
+
+def scene_emotion(role, kind):
+    emotions={
+        "alex": {
+            "temple":"curious","medallion":"surprised","eye":"afraid","olympus":"surprised",
+            "athena":"worried","loki":"uneasy","deal":"skeptical","egypt":"curious",
+            "tree":"wonder","war":"afraid","gate":"afraid","mark":"surprised",
+            "warning":"alarmed","confront":"angry","awakening":"afraid","son":"shocked",
+            "truth":"hurt","betrayal":"angry","heir":"determined","ending":"mysterious",
+        },
+        "athena": {"athena":"stern","olympus":"wise","warning":"urgent","war":"fierce"},
+        "loki": {"loki":"sly","deal":"sly","egypt":"wary","tree":"reflective","war":"grim",
+                 "gate":"sly","warning":"smug","confront":"sly","awakening":"triumphant",
+                 "son":"shocked","truth":"angry","betrayal":"furious","heir":"angry"},
+        "anubis": {"egypt":"stern","war":"fierce"},
+        "zeus": {"olympus":"commanding","war":"furious"},
+    }
+    return emotions.get(role,{}).get(kind,"neutral")
+
+
+def anubis_mood(kind):
+    return scene_emotion("anubis",kind)
 
 
 def draw_scene(i, frame):
@@ -250,9 +425,7 @@ def draw_scene(i, frame):
     top,bottom,accent=palettes[kind]
     gradient(d, top, bottom)
 
-    # Optical texture and atmospheric depth
-    for gy in range(0,H,18):
-        d.line((0,gy,W,gy),fill=(255,255,255,4),width=1)
+    # Sparse texture and atmospheric depth
     for j in range(260):
         gx=(j*119+i*43)%W
         gy=(j*71+j*j*7+i*29)%H
@@ -290,16 +463,16 @@ def draw_scene(i, frame):
         d.ellipse((cx-28,cy-28,cx+28,cy+28), fill=(5,8,12))
 
     if kind=="olympus":
-        plate=ROOT/"assets"/"olympus-1.jpg"
-        if plate.exists():
-            bg=Image.open(plate).convert("RGBA").resize((W,H),Image.Resampling.LANCZOS)
-            im=Image.alpha_composite(im,bg)
-            d=ImageDraw.Draw(im)
         d.polygon([(0,620),(300,430),(520,600),(760,380),(980,580),(1220,350),(1450,540),(1920,360),(1920,1080),(0,1080)], fill=(46,55,94,255))
         for px in range(650,1270,120):
             d.rectangle((px,380,px+45,610), fill=(206,201,185,255))
-        zeus=reference_character("zeus-action-sheet.jpg",2).resize((620,207),Image.Resampling.LANCZOS)
-        im.alpha_composite(zeus,(650,270))
+        # distant palace silhouette and lightning
+        d.rectangle((620,380,1300,620),fill=(114,117,143),outline=(241,217,160),width=8)
+        for px in range(650,1280,105):
+            d.polygon([(px,380),(px+24,330),(px+48,380)],fill=(216,201,169))
+        if math.sin(t*7)>0.88:
+            bolt=[(1110,40),(1040,245),(1100,230),(990,435),(1154,196),(1090,210)]
+            d.polygon(bolt,fill=(227,238,255))
 
     if kind=="egypt":
         d.polygon([(220,760),(520,240),(820,760)], fill=(168,117,73,255))
@@ -315,39 +488,34 @@ def draw_scene(i, frame):
             d.ellipse((ex-24,ey-24,ex+24,ey+24), fill=(78,153,110,255))
 
     if kind=="war":
-        plate=ROOT/"assets"/"olympus-3.jpg"
-        if plate.exists():
-            bg=Image.open(plate).convert("RGBA").resize((W,H),Image.Resampling.LANCZOS)
-            im=Image.alpha_composite(bg,im)
-            d=ImageDraw.Draw(im)
-        loki(d,1450,760,0.65)
-        primordial(d,960,560,0.75)
-        alex(d,500,780,0.55)
-        zeus=reference_character("zeus-action-sheet.jpg",1).resize((520,174),Image.Resampling.LANCZOS)
-        im.alpha_composite(zeus,(700,350))
+        for k in range(6):
+            sx=(240+k*285+int(t*125*(1 if k%2 else -1)))%W
+            sy=250+(k%3)*115
+            d.line((sx,sy,sx+120,sy-70),fill=(255,185,74,210),width=8)
 
     # foreground characters
-    if kind in ("temple","medallion","eye","loki","deal","gate","mark","confront","betrayal","heir","ending","son","truth","athena","warning"):
-        alex(d,470,820,0.75,gold=("mark" in kind or "heir" in kind or "ending" in kind or "son" in kind or "truth" in kind))
     if kind in ("gate","loki","deal","egypt","tree","war","warning","confront","betrayal","son","truth","heir"):
-        loki(d,1450,800,0.72)
-        if kind in ("loki","deal","confront","betrayal","war","warning"):
-            hades=reference_character("hades-palace-sheet.jpg",0).resize((760,380),Image.Resampling.LANCZOS)
-            glow=Image.new("RGBA",(760,380),(30,170,92,28))
-            glow.alpha_composite(hades,(0,0))
-            im.alpha_composite(glow,(980,560))
-            d=ImageDraw.Draw(im)
-    if kind in ("athena","olympus","warning"):
-        athena(d,1380,820,0.74)
+        loki_x=1450
+        if kind=="loki":
+            loki_x=int(1640-190*min(t/5,1))
+        if kind=="egypt":
+            loki_x=1000
+        loki(d,loki_x,800,0.72,t,scene_emotion("loki",kind),speaker_active("loki",t,line2,line3))
+    if kind in ("athena","olympus","warning","war"):
+        athena_x=1440 if kind!="war" else 1210
+        athena(d,athena_x,810,0.68,t,scene_emotion("athena",kind),speaker_active("athena",t,line2,line3))
+    if kind in ("olympus","war"):
+        zeus(d,880,690,0.68,t,scene_emotion("zeus",kind),speaker_active("zeus",t,line2,line3))
+    if kind in ("egypt","war"):
+        anubis_x=int(1600-130*min(t/3,1)) if kind=="egypt" else 500
+        anubis(d,anubis_x,790,0.66,t,scene_emotion("anubis",kind),speaker_active("anubis",t,line2,line3))
     if kind in ("awakening","son","truth","betrayal","heir","ending"):
-        plate=ROOT/"assets"/"olympus-2.jpg"
-        if plate.exists() and kind!="ending":
-            bg=Image.open(plate).convert("RGBA").resize((W,H),Image.Resampling.LANCZOS)
-            dark=Image.new("RGBA",(W,H),(5,7,15,170))
-            bg=Image.alpha_composite(bg,dark)
-            im=Image.alpha_composite(bg,im)
-            d=ImageDraw.Draw(im)
-        primordial(d,960,520,0.65)
+        god_t=t if kind=="awakening" else 15+t
+        primordial(d,960,510,0.65,god_t,speaker_active("primordial",t,line2,line3))
+    if kind in ("temple","medallion","eye","loki","deal","gate","mark","confront","betrayal","heir","ending","son","truth","athena","warning","olympus","egypt","tree","war","awakening"):
+        alex_x=470+min(90,t*10) if kind=="temple" else 470
+        alex(d,alex_x,820,0.75,gold=("mark" in kind or "heir" in kind or "ending" in kind or "son" in kind or "truth" in kind),
+             t=t,emotion=scene_emotion("alex",kind),talking=speaker_active("alex",t,line2,line3),walking=kind=="temple" and t<8)
 
     # title and current line
     d.rectangle((80,70,1840,190), fill=(8,12,22,205), outline=(255,201,84,255), width=3)
@@ -359,18 +527,7 @@ def draw_scene(i, frame):
     act_no=i+1
     d.text((80,1002), f"{act_no:02d} / 20", font=font(30,True), fill=(255,255,255), stroke_width=1, stroke_fill=(12,12,18))
 
-    # Cinematic vignette and restrained title-safe frame
-    vignette=Image.new("RGBA",(W,H),(0,0,0,0))
-    vd=ImageDraw.Draw(vignette)
-    for edge in range(180):
-        alpha=int(92*(1-edge/180))
-        vd.rectangle((edge,0,edge,H),fill=(0,0,0,alpha//3))
-        vd.rectangle((W-edge-1,0,W-edge,H),fill=(0,0,0,alpha//3))
-        if edge<100:
-            vd.rectangle((0,edge,W,edge),fill=(0,0,0,alpha//4))
-            vd.rectangle((0,H-edge-1,W,H-edge),fill=(0,0,0,alpha//4))
-    im=Image.alpha_composite(im,vignette)
-    d=ImageDraw.Draw(im)
+    # Restrained title-safe frame
     d.rectangle((18,18,W-18,H-18),outline=(255,220,150,80),width=2)
 
     return im
