@@ -18,6 +18,7 @@ From the repository root, run:
 python3 output/alex-primordial-god/render.py
 ```
 
-The current renderer creates a simple 2D animatic with procedural characters,
-scene art, captions, and local synthesized dialogue; it is not a frame-by-frame
-anime production.
+The scene art uses layered procedural linework, atmospheric effects, and
+character-specific costume and expression details. It remains a 2D animatic,
+not a frame-by-frame anime production; facial motion is approximate rather than
+phoneme-synchronized.
